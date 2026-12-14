@@ -309,6 +309,33 @@
       logBot('APRENDIZADO', `Partida finalizada: ${resultado} (${this.partida.length} jogadas)`);
       this.partida = [];
 
+      // Registrar evolução da rede após cada partida
+      const totalV = this.historico.filter(h => h.resultado === 'V').length;
+      const totalD = this.historico.filter(h => h.resultado === 'D').length;
+      const totalE = this.historico.filter(h => h.resultado === 'E').length;
+      const totalPartidas = totalV + totalD + totalE;
+      const taxaAcerto = totalPartidas > 0 ? totalV / totalPartidas : 0;
+      if (taxaAcerto > redeMelhorTaxaAcerto) redeMelhorTaxaAcerto = taxaAcerto;
+
+      if (resultado === 'V') {
+        redeSequenciaAtual = redeSequenciaAtual >= 0 ? redeSequenciaAtual + 1 : 1;
+        redeSequenciaVitorias = Math.max(redeSequenciaVitorias, redeSequenciaAtual);
+      } else if (resultado === 'D') {
+        redeSequenciaAtual = redeSequenciaAtual <= 0 ? redeSequenciaAtual - 1 : -1;
+      }
+
+      redeEvolucao.push({
+        data: Date.now(),
+        jogadas: this.partida.length,
+        vitorias: totalV,
+        derrotas: totalD,
+        empates: totalE,
+        taxaAcerto: taxaAcerto,
+        confiancaMedia: redeConfiancaMedia,
+        perdaMedia: redeUltimaPerdaMedia
+      });
+      salvarEvolucao();
+
       // Retreina a rede neural com o novo resultado (apenas se resultado definido)
       if (resultado === 'V' || resultado === 'D') {
         treinarRedeComHistorico();
@@ -473,6 +500,68 @@
   let redeConfiancaMedia = 0;
   const redeHistoricoPrevisoes = []; // últimas 20 previsões para calcular confiança
 
+  // ==================== Rastreamento de Evolução da Rede Neural ====================
+  const REDE_EVOLUCAO_KEY = 'tatu_rede_evolucao';
+  const redeEvolucao = []; // { data, jogadas, vitorias, derrotas, empates, taxaAcerto, confiancaMedia, perdaMedia }
+  let redeMelhorTaxaAcerto = 0;
+  let redeSequenciaVitorias = 0;
+  let redeSequenciaAtual = 0; // positivo = vitorias seguidas, negativo = derrotas seguidas
+  let redeUltimaPerdaMedia = 0;
+
+  function carregarEvolucao() {
+    try {
+      const bruto = localStorage.getItem(REDE_EVOLUCAO_KEY);
+      if (bruto) {
+        const obj = JSON.parse(bruto);
+        if (Array.isArray(obj.evolucao)) redeEvolucao.push(...obj.evolucao);
+        redeMelhorTaxaAcerto = obj.melhorTaxaAcerto || 0;
+        redeSequenciaVitorias = obj.sequenciaVitorias || 0;
+        logBot('EVOLUCAO', `Carregado: ${redeEvolucao.length} registros de partida`);
+      }
+    } catch (e) {
+      console.warn('[Evolucao] Falha ao carregar:', e);
+    }
+  }
+
+  function salvarEvolucao() {
+    try {
+      const ultimas = redeEvolucao.slice(-100); // manter últimas 100 partidas
+      localStorage.setItem(REDE_EVOLUCAO_KEY, JSON.stringify({
+        evolucao: ultimas,
+        melhorTaxaAcerto: redeMelhorTaxaAcerto,
+        sequenciaVitorias: redeSequenciaVitorias
+      }));
+    } catch (e) {
+      console.warn('[Evolucao] Falha ao salvar:', e);
+    }
+  }
+
+  function calcularPerdaMedia(historico) {
+    if (!redeTreinada || historico.length === 0) return 0;
+    let somaErro = 0;
+    for (const h of historico) {
+      const entrada = vetorEntradaAproximada(h);
+      const alvo = resultadoParaAlvo(h.resultado);
+      const previsao = redeNeural.prever(entrada);
+      const predito = previsao.saida[0][0];
+      somaErro += Math.pow(alvo - predito, 2);
+    }
+    return somaErro / historico.length;
+  }
+
+  function avaliarRedeNoHistorico() {
+    if (!redeTreinada || aprendizado.historico.length === 0) return 0;
+    let acertos = 0;
+    for (const h of aprendizado.historico) {
+      const entrada = vetorEntradaAproximada(h);
+      const alvo = resultadoParaAlvo(h.resultado);
+      const predito = redeNeural.prever(entrada).saida[0][0];
+      const acertou = (alvo >= 0.5 && predito >= 0.5) || (alvo < 0.5 && predito < 0.5);
+      if (acertou) acertos++;
+    }
+    return acertos / aprendizado.historico.length;
+  }
+
   // Extrai as 8 features de entrada para uma jogada candidata
   function vetorEntradaJogada(game, opcao) {
     if (!game || !opcao) return new Array(REDE_ENTRADAS).fill(0.5);
@@ -527,8 +616,12 @@
     redeEpocas = epocas;
     redeJogadasTreino = historico.length;
     redeUltimoTreino = Date.now();
+    redeUltimaPerdaMedia = calcularPerdaMedia(historico);
+    const taxaAcertoHistorico = avaliarRedeNoHistorico();
     redeNeural.salvar(REDE_NEURAL_KEY);
-    logBot('REDE_NEURAL', `Treinada com ${historico.length} jogadas, ${epocas} épocas`);
+    salvarEvolucao();
+    atualizarMetricasRede();
+    logBot('REDE_NEURAL', `Treinada com ${historico.length} jogadas, ${epocas} épocas, perda: ${redeUltimaPerdaMedia.toFixed(4)}, acerto historico: ${(taxaAcertoHistorico * 100).toFixed(1)}%`);
     return true;
   }
 
@@ -559,6 +652,7 @@
   function atualizarMetricasRede() {
     if (!redeTreinada) {
       redeConfiancaMedia = 0;
+      redeUltimaPerdaMedia = 0;
       return;
     }
     redeConfiancaMedia = redeJogadasTreino > 0 ? Math.min(0.5 + (redeJogadasTreino / 100), 0.95) : 0;
@@ -578,6 +672,7 @@
 
   try {
     inicializarRedeNeural();
+    carregarEvolucao();
   } catch (error) {
     console.warn('[TatuAssist] Falha ao inicializar rede neural:', error);
   }
@@ -805,6 +900,16 @@
     mkAprButton('✓ Vitória', 'aprVitoria', 'V');
     mkAprButton('✗ Derrota', 'aprDerrota', 'D');
     mkAprButton('– Empate', 'aprEmpate', 'E');
+
+    // ---------- Evolução da rede neural ----------
+    const aprEvolucao = document.createElement('div');
+    aprEvolucao.setAttribute('data-tatu-ui', 'aprendizadoEvolucao');
+    aprEvolucao.style.fontSize = '11px';
+    aprEvolucao.style.color = '#dfc9aa';
+    aprEvolucao.style.marginBottom = '5px';
+    aprEvolucao.textContent = 'Evolução: aguardando dados.';
+    aprGrupo.appendChild(aprEvolucao);
+
     aprGrupo.appendChild(aprBotoes);
     controls.appendChild(aprGrupo);
     const status = document.createElement('div');
@@ -900,6 +1005,20 @@
       aprRede.textContent = redeTreinada
         ? `Rede neural: treinada ✓ · ${redeEpocas} épocas · ${redeJogadasTreino} jogadas · último treino ${dataTreino}${confianca}`
         : 'Rede neural: aguardando dados';
+    }
+
+    const aprEvolucao = find('aprendizadoEvolucao');
+    if (aprEvolucao) {
+      if (redeEvolucao.length === 0) {
+        aprEvolucao.textContent = 'Evolução: aguardando dados.';
+      } else {
+        const ultima = redeEvolucao[redeEvolucao.length - 1];
+        aprEvolucao.textContent =
+          `Evolução: ${(ultima.taxaAcerto * 100).toFixed(1)}% acerto · ` +
+          `confiança ${(redeConfiancaMedia * 100).toFixed(0)}% · ` +
+          `melhor ${(redeMelhorTaxaAcerto * 100).toFixed(1)}% · ` +
+          `seq. ${redeSequenciaVitorias}V · perda ${redeUltimaPerdaMedia.toFixed(3)}`;
+      }
     }
     find('pause').textContent = bot.paused ? 'Retomar' : 'Pausar';
     find('pause').disabled = !bot.enabled || !assistenteAtivo;
