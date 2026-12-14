@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Tatu Assistente Web - Bot
 // @namespace    http://tampermonkey.net/
-// @version      1.6
+// @version      1.7
 // @description  Assistente com bot opcional, interruptor geral e botão minimizar/restaurar. Rede neural, aprendizado e painel de evolução.
 // @author       Você
 // @match        https://tatu.triadevsolutions.com.br/*
@@ -536,6 +536,75 @@
     }
   }
 
+  // ==================== Exportar / Limpar dados ====================
+  function exportarDados() {
+    const dados = {
+      exportadoEm: new Date().toISOString(),
+      versao: '1.7',
+      aprendizado: {
+        historico: aprendizado.historico,
+        estatisticas: Array.from(aprendizado.estatisticas.entries()).map(([k, v]) => ({ chave: k, ...v })),
+        totalJogadas: aprendizado.historico.length
+      },
+      redeNeural: {
+        treinada: redeTreinada,
+        epocas: redeEpocas,
+        jogadasTreino: redeJogadasTreino,
+        ultimoTreino: redeUltimoTreino,
+        pesosEH: redeNeural.pesosEH,
+        pesosHS: redeNeural.pesosHS,
+        biasE: redeNeural.biasE,
+        biasS: redeNeural.biasS
+      },
+      evolucao: {
+        registros: redeEvolucao,
+        melhorTaxaAcerto: redeMelhorTaxaAcerto,
+        sequenciaVitorias: redeSequenciaVitorias,
+        sequenciaAtual: redeSequenciaAtual,
+        ultimaPerdaMedia: redeUltimaPerdaMedia
+      }
+    };
+
+    const blob = new Blob([JSON.stringify(dados, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `tatu_assistente_backup_${new Date().toISOString().slice(0, 16).replace(/[:]/g, '-')}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    logBot('EXPORTACAO', 'Dados exportados para JSON');
+    sayBot('Dados exportados com sucesso', 0);
+  }
+
+  function limparMemoria() {
+    try {
+      localStorage.removeItem(APRENDIZAGEM_KEY);
+      localStorage.removeItem(REDE_NEURAL_KEY);
+      localStorage.removeItem(REDE_EVOLUCAO_KEY);
+      aprendizado.historico = [];
+      aprendizado.estatisticas.clear();
+      aprendizado.partida = [];
+      aprendizado.partidaAtiva = false;
+      redeEvolucao.length = 0;
+      redeMelhorTaxaAcerto = 0;
+      redeSequenciaVitorias = 0;
+      redeSequenciaAtual = 0;
+      redeUltimaPerdaMedia = 0;
+      redeTreinada = false;
+      redeEpocas = 0;
+      redeJogadasTreino = 0;
+      redeUltimoTreino = null;
+      redeConfiancaMedia = 0;
+      logBot('MEMORIA_LIMPA', 'Todos os dados foram apagados');
+      sayBot('Memória limpa', 0);
+      updateControls();
+    } catch (e) {
+      console.warn('[Memoria] Falha ao limpar:', e);
+    }
+  }
+
   function calcularPerdaMedia(historico) {
     if (!redeTreinada || historico.length === 0) return 0;
     let somaErro = 0;
@@ -909,6 +978,45 @@
     aprEvolucao.style.marginBottom = '5px';
     aprEvolucao.textContent = 'Evolução: aguardando dados.';
     aprGrupo.appendChild(aprEvolucao);
+
+    // ---------- Exportar dados ----------
+    const aprExport = document.createElement('div');
+    aprExport.style.marginTop = '8px';
+    aprExport.style.borderTop = '1px solid #76634b';
+    aprExport.style.paddingTop = '7px';
+    const aprExportTitulo = document.createElement('div');
+    aprExportTitulo.textContent = 'Backup / Exportar';
+    aprExportTitulo.style.fontWeight = 'bold';
+    aprExportTitulo.style.color = '#fbefd2';
+    aprExportTitulo.style.fontSize = '12px';
+    aprExportTitulo.style.marginBottom = '5px';
+    aprExport.appendChild(aprExportTitulo);
+
+    const btnExportar = document.createElement('button');
+    btnExportar.textContent = 'Exportar dados (JSON)';
+    btnExportar.setAttribute('data-tatu-ui', 'exportar');
+    Object.assign(btnExportar.style, { padding: '4px 8px', color: '#fbefd2', background: '#38291e',
+      border: '1px solid #a68a63', borderRadius: '4px', cursor: 'pointer', fontSize: '11px',
+      width: '100%', textAlign: 'left' });
+    btnExportar.addEventListener('click', () => {
+      exportarDados();
+    });
+    aprExport.appendChild(btnExportar);
+
+    const btnLimpar = document.createElement('button');
+    btnLimpar.textContent = 'Limpar memória do assistente';
+    btnLimpar.setAttribute('data-tatu-ui', 'limpar');
+    Object.assign(btnLimpar.style, { marginTop: '5px', padding: '4px 8px', color: '#fbefd2', background: '#472222',
+      border: '1px solid #a66363', borderRadius: '4px', cursor: 'pointer', fontSize: '11px',
+      width: '100%', textAlign: 'left' });
+    btnLimpar.addEventListener('click', () => {
+      if (confirm('Tem certeza que deseja apagar todo o histórico, pesos da rede e evolução? Isso não pode ser desfeito.')) {
+        limparMemoria();
+      }
+    });
+    aprExport.appendChild(btnLimpar);
+
+    aprGrupo.appendChild(aprExport);
 
     aprGrupo.appendChild(aprBotoes);
     controls.appendChild(aprGrupo);
