@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Tatu Assistente Web - Bot
 // @namespace    http://tampermonkey.net/
-// @version      1.7
+// @version      1.8
 // @description  Assistente com bot opcional, interruptor geral e botão minimizar/restaurar. Rede neural, aprendizado e painel de evolução.
 // @author       Você
 // @match        https://tatu.triadevsolutions.com.br/*
@@ -605,6 +605,60 @@
     }
   }
 
+  function importarDados(dados) {
+    try {
+      if (!dados) throw Error('Dados vazios');
+
+      // Aprendizado
+      if (dados.aprendizado) {
+        if (Array.isArray(dados.aprendizado.historico)) {
+          aprendizado.historico = dados.aprendizado.historico;
+          if (aprendizado.historico.length > APRENDIZAGEM_MAX) {
+            aprendizado.historico = aprendizado.historico.slice(-APRENDIZAGEM_MAX);
+          }
+        }
+        aprendizado.reconstruirEstatisticas();
+        aprendizado.salvar();
+      }
+
+      // Rede neural
+      if (dados.redeNeural) {
+        redeTreinada = Boolean(dados.redeNeural.treinada);
+        redeEpocas = dados.redeNeural.epocas || 0;
+        redeJogadasTreino = dados.redeNeural.jogadasTreino || 0;
+        redeUltimoTreino = dados.redeNeural.ultimoTreino || null;
+
+        if (dados.redeNeural.pesosEH) redeNeural.pesosEH = dados.redeNeural.pesosEH;
+        if (dados.redeNeural.pesosHS) redeNeural.pesosHS = dados.redeNeural.pesosHS;
+        if (dados.redeNeural.biasE) redeNeural.biasE = dados.redeNeural.biasE;
+        if (dados.redeNeural.biasS) redeNeural.biasS = dados.redeNeural.biasS;
+
+        redeNeural.salvar(REDE_NEURAL_KEY);
+        atualizarMetricasRede();
+      }
+
+      // Evolução
+      if (dados.evolucao) {
+        if (Array.isArray(dados.evolucao.registros)) {
+          redeEvolucao.push(...dados.evolucao.registros);
+          if (redeEvolucao.length > 100) redeEvolucao = redeEvolucao.slice(-100);
+        }
+        redeMelhorTaxaAcerto = dados.evolucao.melhorTaxaAcerto ?? 0;
+        redeSequenciaVitorias = dados.evolucao.sequenciaVitorias ?? 0;
+        redeSequenciaAtual = dados.evolucao.sequenciaAtual ?? 0;
+        redeUltimaPerdaMedia = dados.evolucao.ultimaPerdaMedia ?? 0;
+        salvarEvolucao();
+      }
+
+      logBot('IMPORTACAO', 'Dados importados com sucesso');
+      sayBot('Dados importados', 0);
+      updateControls();
+    } catch (e) {
+      console.warn('[Importar] Falha:', e);
+      alert('Erro ao importar dados: ' + e.message);
+    }
+  }
+
   function calcularPerdaMedia(historico) {
     if (!redeTreinada || historico.length === 0) return 0;
     let somaErro = 0;
@@ -809,6 +863,14 @@
       atualizarEstadoMinimizacao();
     });
     headerBar.appendChild(btnMin);
+
+    // Versão no canto (pequeno, não atrapalha o visual)
+    const versaoLabel = document.createElement('span');
+    versaoLabel.textContent = 'v1.7';
+    Object.assign(versaoLabel.style, {
+      fontSize: '10px', color: '#8a7358', marginLeft: 'auto', whiteSpace: 'nowrap'
+    });
+    headerBar.appendChild(versaoLabel);
 
     // Texto "Assistente ativo" dentro do cabeçalho
     const assistLabel = document.createElement('label');
@@ -1015,6 +1077,40 @@
       }
     });
     aprExport.appendChild(btnLimpar);
+
+    const inputImportar = document.createElement('input');
+    inputImportar.type = 'file';
+    inputImportar.accept = '.json';
+    inputImportar.style.display = 'none';
+    inputImportar.setAttribute('data-tatu-ui', 'inputImportar');
+    inputImportar.addEventListener('change', (e) => {
+      const arquivo = e.target.files?.[0];
+      if (!arquivo) return;
+      const leitor = new FileReader();
+      leitor.onload = (ev) => {
+        try {
+          const dados = JSON.parse(ev.target.result);
+          importarDados(dados);
+        } catch (err) {
+          alert('Arquivo inválido. Não foi possível importar.');
+          console.error('[Importar] Erro:', err);
+        }
+        inputImportar.value = '';
+      };
+      leitor.readAsText(arquivo);
+    });
+    aprExport.appendChild(inputImportar);
+
+    const btnImportar = document.createElement('button');
+    btnImportar.textContent = 'Importar dados (JSON)';
+    btnImportar.setAttribute('data-tatu-ui', 'importar');
+    Object.assign(btnImportar.style, { marginTop: '5px', padding: '4px 8px', color: '#fbefd2', background: '#38291e',
+      border: '1px solid #a68a63', borderRadius: '4px', cursor: 'pointer', fontSize: '11px',
+      width: '100%', textAlign: 'left' });
+    btnImportar.addEventListener('click', () => {
+      inputImportar.click();
+    });
+    aprExport.appendChild(btnImportar);
 
     aprGrupo.appendChild(aprExport);
 
