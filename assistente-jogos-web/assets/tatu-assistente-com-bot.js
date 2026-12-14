@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Tatu Assistente Web - Bot
 // @namespace    http://tampermonkey.net/
-// @version      1.5
+// @version      1.6
 // @description  Assistente com bot opcional, interruptor geral e botão minimizar/restaurar. Rede neural, aprendizado e painel de evolução.
 // @author       Você
 // @match        https://tatu.triadevsolutions.com.br/*
