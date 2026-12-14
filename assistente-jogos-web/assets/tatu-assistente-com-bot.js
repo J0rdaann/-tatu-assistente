@@ -6,8 +6,8 @@
 // @author       Você
 // @match        https://tatu.triadevsolutions.com.br/*
 // @grant        none
-// @updateURL    https://raw.githubusercontent.com/J0rdaann/-tatu-assistente/main/assets/tatu-assistente-com-bot.js
-// @downloadURL  https://raw.githubusercontent.com/J0rdaann/-tatu-assistente/main/assets/tatu-assistente-com-bot.js
+// @updateURL    https://raw.githubusercontent.com/J0rdaann/-tatu-assistente/master/assistente-jogos-web/assets/tatu-assistente-com-bot.js
+// @downloadURL  https://raw.githubusercontent.com/J0rdaann/-tatu-assistente/master/assistente-jogos-web/assets/tatu-assistente-com-bot.js
 // ==/UserScript==
 
 (() => {
